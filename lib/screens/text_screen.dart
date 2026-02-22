@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/language.dart';
 import '../services/translator_service.dart';
 import '../services/history_service.dart';
@@ -8,8 +9,8 @@ import '../widgets/glass_card.dart';
 import '../widgets/glass_text_field.dart';
 import '../widgets/language_selector.dart';
 import '../widgets/liquid_button.dart';
+import '../widgets/loading_overlay.dart';
 
-/// Text translation module — FR-T1 through FR-T5.
 class TextScreen extends StatefulWidget {
   const TextScreen({super.key});
 
@@ -17,26 +18,46 @@ class TextScreen extends StatefulWidget {
   State<TextScreen> createState() => _TextScreenState();
 }
 
-class _TextScreenState extends State<TextScreen> {
+class _TextScreenState extends State<TextScreen>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _inputController = TextEditingController();
-  final TextEditingController _outputController = TextEditingController();
-
   final TranslatorService _translatorService = TranslatorService();
   final HistoryService _historyService = HistoryService();
   final TtsService _ttsService = TtsService();
 
-  Language _sourceLang = Language.supportedLanguages[0]; // English
-  Language _targetLang = Language.supportedLanguages[1]; // Hindi
+  Language _sourceLang = Language.supportedLanguages[0];
+  Language _targetLang = Language.supportedLanguages[1];
 
   bool _isTranslating = false;
   bool _isSpeaking = false;
   String? _errorMessage;
+  String _translatedText = '';
+
+  late AnimationController _resultController;
+  late Animation<double> _resultFade;
+  late Animation<Offset> _resultSlide;
+
+  @override
+  void initState() {
+    super.initState();
+    _resultController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
+    _resultFade = CurvedAnimation(
+        parent: _resultController, curve: Curves.easeOut);
+    _resultSlide = Tween<Offset>(
+      begin: const Offset(0, 0.08),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+        parent: _resultController, curve: Curves.easeOutCubic));
+  }
 
   @override
   void dispose() {
     _inputController.dispose();
-    _outputController.dispose();
     _ttsService.dispose();
+    _resultController.dispose();
     super.dispose();
   }
 
@@ -45,25 +66,23 @@ class _TextScreenState extends State<TextScreen> {
       setState(() => _errorMessage = 'Please enter text to translate');
       return;
     }
-
     setState(() {
       _isTranslating = true;
       _errorMessage = null;
+      _translatedText = '';
     });
-
+    _resultController.reset();
     try {
       final result = await _translatorService.translate(
         text: _inputController.text.trim(),
         sourceLang: _sourceLang.code,
         targetLang: _targetLang.code,
       );
-
       setState(() {
-        _outputController.text = result;
+        _translatedText = result;
         _isTranslating = false;
       });
-
-      // Save to history
+      _resultController.forward();
       await _historyService.addToHistory(
         sourceText: _inputController.text.trim(),
         translatedText: result,
@@ -73,36 +92,33 @@ class _TextScreenState extends State<TextScreen> {
       );
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
         _isTranslating = false;
       });
     }
   }
 
   void _swapLanguages() {
+    HapticFeedback.lightImpact();
     setState(() {
-      final temp = _sourceLang;
+      final tmp = _sourceLang;
       _sourceLang = _targetLang;
-      _targetLang = temp;
-
-      final tempText = _inputController.text;
-      _inputController.text = _outputController.text;
-      _outputController.text = tempText;
+      _targetLang = tmp;
+      final tmpText = _inputController.text;
+      _inputController.text = _translatedText;
+      _translatedText = tmpText;
     });
   }
 
   Future<void> _speakOutput() async {
-    if (_outputController.text.isEmpty) return;
-
+    if (_translatedText.isEmpty) return;
     if (_isSpeaking) {
       await _ttsService.stop();
       setState(() => _isSpeaking = false);
     } else {
       setState(() => _isSpeaking = true);
-      await _ttsService.speak(
-        _outputController.text,
-        languageCode: _targetLang.code,
-      );
+      await _ttsService.speak(_translatedText,
+          languageCode: _targetLang.code);
       setState(() => _isSpeaking = false);
     }
   }
@@ -110,162 +126,266 @@ class _TextScreenState extends State<TextScreen> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      bottom: false,
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.only(top: 16, bottom: 32),
+        padding: const EdgeInsets.only(top: 4, bottom: 120),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header
+            _buildHeader(),
+            const SizedBox(height: 4),
+            _buildLanguageCard(),
+            _buildInputCard(),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.accentGradient,
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: AppTheme.glowShadow(AppTheme.accentBlue),
-                    ),
-                    child: const Icon(Icons.text_fields_rounded,
-                        color: Colors.white, size: 24),
-                  ),
-                  const SizedBox(width: 14),
-                  const Text(
-                    'Text Translation',
-                    style: TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Language selectors
-            GlassCard(
-              child: Column(
-                children: [
-                  LanguageSelector(
-                    label: 'FROM',
-                    selectedLanguage: _sourceLang,
-                    onChanged: (lang) => setState(() => _sourceLang = lang),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: GestureDetector(
-                      onTap: _swapLanguages,
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppTheme.accentBlue.withValues(alpha: 0.15),
-                          border: Border.all(
-                            color: AppTheme.accentBlue.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: const Icon(Icons.swap_vert_rounded,
-                            color: AppTheme.accentBlue, size: 22),
-                      ),
-                    ),
-                  ),
-                  LanguageSelector(
-                    label: 'TO',
-                    selectedLanguage: _targetLang,
-                    onChanged: (lang) => setState(() => _targetLang = lang),
-                  ),
-                ],
-              ),
-            ),
-
-            // Input field
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: GlassTextField(
-                controller: _inputController,
-                hintText: 'Enter text to translate...',
-                maxLines: 5,
-                prefixIcon: Icons.edit_note_rounded,
-              ),
-            ),
-
-            // Translate button
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: LiquidButton(
                 label: 'Translate',
-                icon: Icons.translate_rounded,
+                icon: Icons.auto_awesome_rounded,
                 isLoading: _isTranslating,
                 onPressed: _isTranslating ? null : _translate,
+                glowColor: AppTheme.accentBlue,
               ),
             ),
-
-            // Error message
-            if (_errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  _errorMessage!,
-                  style: const TextStyle(color: AppTheme.errorRed, fontSize: 13),
-                ),
-              ),
-
-            // Output with TTS
-            if (_outputController.text.isNotEmpty)
-              GlassCard(
-                backgroundColor: AppTheme.accentBlue,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Translation',
-                          style: TextStyle(
-                            color: AppTheme.accentBlue,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: _speakOutput,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: AppTheme.accentBlue.withValues(alpha: 0.15),
-                            ),
-                            child: Icon(
-                              _isSpeaking
-                                  ? Icons.stop_rounded
-                                  : Icons.volume_up_rounded,
-                              color: AppTheme.accentBlue,
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _outputController.text,
-                      style: const TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 18,
-                        height: 1.6,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            if (_errorMessage != null) _buildError(),
+            if (_isTranslating) _buildLoadingCard(),
+            if (_translatedText.isNotEmpty && !_isTranslating)
+              _buildResultCard(),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: AppTheme.accentGradient,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: AppTheme.glowShadow(AppTheme.accentBlue),
+            ),
+            child: const Icon(Icons.text_fields_rounded,
+                color: Colors.white, size: 22),
+          ),
+          const SizedBox(width: 14),
+          const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Text',
+                  style: TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3)),
+              Text('Translation',
+                  style: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLanguageCard() {
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Expanded(
+            child: LanguageSelector(
+              label: 'FROM',
+              selectedLanguage: _sourceLang,
+              onChanged: (l) => setState(() => _sourceLang = l),
+            ),
+          ),
+          GestureDetector(
+            onTap: _swapLanguages,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppTheme.accentBlue.withValues(alpha: 0.12),
+                border: Border.all(
+                    color: AppTheme.accentBlue.withValues(alpha: 0.25),
+                    width: 0.8),
+              ),
+              child: const Icon(Icons.swap_horiz_rounded,
+                  color: AppTheme.accentBlue, size: 20),
+            ),
+          ),
+          Expanded(
+            child: LanguageSelector(
+              label: 'TO',
+              selectedLanguage: _targetLang,
+              onChanged: (l) => setState(() => _targetLang = l),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputCard() {
+    return GlassCard(
+      padding: const EdgeInsets.all(4),
+      child: GlassTextField(
+        controller: _inputController,
+        hintText: 'Type or paste text here…',
+        maxLines: 5,
+        prefixIcon: Icons.edit_note_rounded,
+      ),
+    );
+  }
+
+  Widget _buildError() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+      child: TintedGlassCard(
+        tint: AppTheme.errorRed,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        margin: EdgeInsets.zero,
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline_rounded,
+                color: AppTheme.errorRed, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _errorMessage!,
+                style: const TextStyle(
+                    color: AppTheme.errorRed, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingCard() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Center(
+        child: LoadingOverlay(
+          message: 'Translating…',
+          accentColor: AppTheme.accentBlue,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResultCard() {
+    return FadeTransition(
+      opacity: _resultFade,
+      child: SlideTransition(
+        position: _resultSlide,
+        child: TintedGlassCard(
+          tint: AppTheme.accentBlue,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppTheme.accentBlue,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'TRANSLATION',
+                        style: TextStyle(
+                          color: AppTheme.accentBlue,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      _ActionChip(
+                        icon: Icons.copy_rounded,
+                        onTap: () {
+                          Clipboard.setData(
+                              ClipboardData(text: _translatedText));
+                          HapticFeedback.lightImpact();
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _ActionChip(
+                        icon: _isSpeaking
+                            ? Icons.stop_rounded
+                            : Icons.volume_up_rounded,
+                        onTap: _speakOutput,
+                        color: _isSpeaking ? AppTheme.errorRed : null,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                _translatedText,
+                style: const TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 17,
+                  height: 1.65,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
+
+class _ActionChip extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final Color? color;
+
+  const _ActionChip({
+    required this.icon,
+    required this.onTap,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? AppTheme.textSecondary;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color: c.withValues(alpha: 0.2), width: 0.8),
+        ),
+        child: Icon(icon, color: c, size: 17),
+      ),
+    );
+  }
+}
+

@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/liquid_background.dart';
 import 'text_screen.dart';
@@ -8,7 +9,7 @@ import 'audio_screen.dart';
 import 'video_screen.dart';
 import 'history_screen.dart';
 
-/// Home screen with bottom navigation — FR-H1, FR-H2, FR-H3.
+/// Home screen with Apple-style floating pill navigation.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -16,8 +17,10 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   int _currentIndex = 0;
+  late AnimationController _tabSwitchController;
+  late Animation<double> _fadeAnimation;
 
   final List<Widget> _screens = const [
     TextScreen(),
@@ -28,52 +31,97 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   final List<_NavItem> _navItems = const [
-    _NavItem(icon: Icons.text_fields_rounded, label: 'Text'),
-    _NavItem(icon: Icons.image_rounded, label: 'Image'),
-    _NavItem(icon: Icons.mic_rounded, label: 'Audio'),
-    _NavItem(icon: Icons.videocam_rounded, label: 'Video'),
-    _NavItem(icon: Icons.history_rounded, label: 'History'),
+    _NavItem(icon: Icons.text_fields_rounded, label: 'Text',
+        activeGradient: [AppTheme.accentBlue, AppTheme.accentIndigo]),
+    _NavItem(icon: Icons.image_rounded, label: 'Image',
+        activeGradient: [AppTheme.accentPink, AppTheme.accentPurple]),
+    _NavItem(icon: Icons.mic_rounded, label: 'Audio',
+        activeGradient: [AppTheme.accentCyan, AppTheme.accentBlue]),
+    _NavItem(icon: Icons.videocam_rounded, label: 'Video',
+        activeGradient: [AppTheme.accentOrange, AppTheme.accentPink]),
+    _NavItem(icon: Icons.history_rounded, label: 'History',
+        activeGradient: [AppTheme.accentPurple, AppTheme.accentIndigo]),
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _tabSwitchController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _tabSwitchController, curve: Curves.easeOut),
+    );
+    _tabSwitchController.value = 1.0;
+  }
+
+  @override
+  void dispose() {
+    _tabSwitchController.dispose();
+    super.dispose();
+  }
+
+  void _onTabTap(int index) {
+    if (index == _currentIndex) return;
+    HapticFeedback.selectionClick();
+    _tabSwitchController.reset();
+    setState(() => _currentIndex = index);
+    _tabSwitchController.forward();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+
     return LiquidBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: IndexedStack(
-          index: _currentIndex,
-          children: _screens,
+        extendBody: true,
+        body: FadeTransition(
+          opacity: _fadeAnimation,
+          child: IndexedStack(
+            index: _currentIndex,
+            children: _screens,
+          ),
         ),
-        bottomNavigationBar: _buildBottomNav(),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPadding > 0 ? 8 : 16),
+            child: _buildFloatingNav(),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildBottomNav() {
+  Widget _buildFloatingNav() {
     return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      borderRadius: BorderRadius.circular(AppTheme.radiusXL),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
         child: Container(
-          height: 80 + MediaQuery.of(context).padding.bottom,
-          padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
+          height: 68,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.08),
-            border: Border(
-              top: BorderSide(
-                color: Colors.white.withValues(alpha: 0.12),
-              ),
+            color: Colors.white.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(AppTheme.radiusXL),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.18),
+              width: 0.8,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.40),
+                blurRadius: 32,
+                spreadRadius: -4,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: List.generate(_navItems.length, (index) {
-              final isActive = index == _currentIndex;
-              return _buildNavItem(
-                item: _navItems[index],
-                isActive: isActive,
-                onTap: () => setState(() => _currentIndex = index),
-              );
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: List.generate(_navItems.length, (i) {
+              return _buildNavItem(i);
             }),
           ),
         ),
@@ -81,41 +129,62 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildNavItem({
-    required _NavItem item,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
+  Widget _buildNavItem(int index) {
+    final isActive = index == _currentIndex;
+    final item = _navItems[index];
+
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => _onTabTap(index),
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isActive
-              ? AppTheme.accentBlue.withValues(alpha: 0.15)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeInOutCubic,
+        padding: EdgeInsets.symmetric(
+          horizontal: isActive ? 18 : 14,
+          vertical: 8,
         ),
-        child: Column(
+        decoration: BoxDecoration(
+          gradient: isActive
+              ? LinearGradient(
+                  colors: item.activeGradient
+                      .map((c) => c.withValues(alpha: 0.25))
+                      .toList(),
+                )
+              : null,
+          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+          border: isActive
+              ? Border.all(
+                  color:
+                      item.activeGradient.first.withValues(alpha: 0.35),
+                  width: 0.8,
+                )
+              : null,
+        ),
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              item.icon,
-              color: isActive ? AppTheme.accentBlue : AppTheme.textMuted,
-              size: 24,
+            ShaderMask(
+              shaderCallback: (bounds) => isActive
+                  ? LinearGradient(colors: item.activeGradient)
+                      .createShader(bounds)
+                  : const LinearGradient(
+                      colors: [AppTheme.textMuted, AppTheme.textMuted])
+                      .createShader(bounds),
+              child: Icon(item.icon, size: 22, color: Colors.white),
             ),
-            const SizedBox(height: 4),
-            Text(
-              item.label,
-              style: TextStyle(
-                color: isActive ? AppTheme.accentBlue : AppTheme.textMuted,
-                fontSize: 11,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+            if (isActive) ...[
+              const SizedBox(width: 6),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                  color: item.activeGradient.first,
+                ),
+                child: Text(item.label),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -126,6 +195,12 @@ class _HomeScreenState extends State<HomeScreen> {
 class _NavItem {
   final IconData icon;
   final String label;
+  final List<Color> activeGradient;
 
-  const _NavItem({required this.icon, required this.label});
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    required this.activeGradient,
+  });
 }
+

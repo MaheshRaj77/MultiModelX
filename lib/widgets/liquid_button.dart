@@ -1,8 +1,10 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import 'liquid_background.dart' show LiquidAnimatedBuilder;
 
-/// Gradient-filled button with glow effect — liquid morphism style.
+/// Apple-style pill button with gradient fill, glow, and haptic press.
 class LiquidButton extends StatefulWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -10,6 +12,7 @@ class LiquidButton extends StatefulWidget {
   final bool isLoading;
   final LinearGradient? gradient;
   final double height;
+  final Color? glowColor;
 
   const LiquidButton({
     super.key,
@@ -18,7 +21,8 @@ class LiquidButton extends StatefulWidget {
     this.icon,
     this.isLoading = false,
     this.gradient,
-    this.height = 52,
+    this.height = 54,
+    this.glowColor,
   });
 
   @override
@@ -52,6 +56,9 @@ class _LiquidButtonState extends State<LiquidButton>
   Widget build(BuildContext context) {
     final gradient = widget.gradient ?? AppTheme.buttonGradient;
 
+    final glow = widget.glowColor ?? AppTheme.accentBlue;
+    final isEnabled = widget.onPressed != null && !widget.isLoading;
+
     return LiquidAnimatedBuilder(
       animation: _scaleAnim,
       builder: (context, child) => Transform.scale(
@@ -59,60 +66,123 @@ class _LiquidButtonState extends State<LiquidButton>
         child: child,
       ),
       child: GestureDetector(
-        onTapDown: (_) => _controller.forward(),
+        onTapDown: (_) {
+          HapticFeedback.lightImpact();
+          _controller.forward();
+        },
         onTapUp: (_) {
           _controller.reverse();
-          widget.onPressed?.call();
+          if (isEnabled) widget.onPressed?.call();
         },
         onTapCancel: () => _controller.reverse(),
-        child: Container(
-          height: widget.height,
-          decoration: BoxDecoration(
-            gradient: widget.onPressed != null ? gradient : null,
-            color: widget.onPressed == null
-                ? Colors.white.withValues(alpha: 0.1)
-                : null,
-            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-            boxShadow: widget.onPressed != null
-                ? [
-                    BoxShadow(
-                      color: AppTheme.accentBlue.withValues(alpha: 0.3),
-                      blurRadius: 16,
-                      spreadRadius: -2,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Center(
-            child: widget.isLoading
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2.5,
-                    ),
-                  )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (widget.icon != null) ...[
-                        Icon(widget.icon, color: Colors.white, size: 20),
-                        const SizedBox(width: 8),
-                      ],
-                      Text(
-                        widget.label,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.5,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+            child: Container(
+              height: widget.height,
+              decoration: BoxDecoration(
+                gradient: isEnabled ? gradient : null,
+                color: isEnabled ? null : Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                border: Border.all(
+                  color: isEnabled
+                      ? Colors.white.withValues(alpha: 0.25)
+                      : Colors.white.withValues(alpha: 0.08),
+                  width: 0.8,
+                ),
+                boxShadow: isEnabled
+                    ? [
+                        BoxShadow(
+                          color: glow.withValues(alpha: 0.35),
+                          blurRadius: 22,
+                          spreadRadius: -4,
+                          offset: const Offset(0, 6),
                         ),
+                        BoxShadow(
+                          color: glow.withValues(alpha: 0.15),
+                          blurRadius: 40,
+                          spreadRadius: -8,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Center(
+                child: widget.isLoading
+                    ? _AppleLoader(color: Colors.white)
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.icon != null) ...[
+                            Icon(widget.icon,
+                                color: isEnabled
+                                    ? Colors.white
+                                    : AppTheme.textMuted,
+                                size: 20),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                            widget.label,
+                            style: TextStyle(
+                              color: isEnabled
+                                  ? Colors.white
+                                  : AppTheme.textMuted,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+              ),
+            ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact Apple-style loading spinner.
+class _AppleLoader extends StatefulWidget {
+  final Color color;
+  const _AppleLoader({required this.color});
+
+  @override
+  State<_AppleLoader> createState() => _AppleLoaderState();
+}
+
+class _AppleLoaderState extends State<_AppleLoader>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1000),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 22,
+      height: 22,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, _) => CircularProgressIndicator(
+          value: null,
+          strokeWidth: 2.2,
+          color: widget.color,
         ),
       ),
     );

@@ -1,9 +1,10 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../models/language.dart';
 
-/// Glassmorphism-styled language dropdown selector.
+/// Apple visionOS-style frosted glass language selector.
 class LanguageSelector extends StatelessWidget {
   final Language selectedLanguage;
   final ValueChanged<Language> onChanged;
@@ -21,51 +22,80 @@ class LanguageSelector extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: AppTheme.textMuted,
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 1.0,
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 7),
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: AppTheme.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.2,
+            ),
           ),
         ),
-        const SizedBox(height: 6),
         ClipRRect(
           borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
+                color: Colors.white.withValues(alpha: 0.09),
                 borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.12),
+                  color: Colors.white.withValues(alpha: 0.16),
+                  width: 0.8,
                 ),
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<Language>(
                   value: selectedLanguage,
                   isExpanded: true,
-                  dropdownColor: AppTheme.primaryDark,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                      color: AppTheme.accentBlue),
+                  dropdownColor: const Color(0xFF13132E),
+                  icon: const Icon(
+                    Icons.expand_more_rounded,
+                    color: AppTheme.accentBlue,
+                    size: 20,
+                  ),
                   style: const TextStyle(
                     color: AppTheme.textPrimary,
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
                   ),
+                  onChanged: (lang) {
+                    if (lang != null) {
+                      HapticFeedback.selectionClick();
+                      onChanged(lang);
+                    }
+                  },
                   items: Language.supportedLanguages.map((lang) {
+                    final isSelected = lang == selectedLanguage;
                     return DropdownMenuItem<Language>(
                       value: lang,
                       child: Row(
                         children: [
-                          Text(lang.name),
-                          const SizedBox(width: 8),
+                          if (isSelected)
+                            Container(
+                              width: 6,
+                              height: 6,
+                              margin: const EdgeInsets.only(right: 8),
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppTheme.accentBlue,
+                              ),
+                            ),
+                          Expanded(
+                            child: Text(
+                              lang.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
                           Text(
                             lang.nativeName,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: AppTheme.textMuted,
                               fontSize: 12,
                             ),
@@ -74,9 +104,6 @@ class LanguageSelector extends StatelessWidget {
                       ),
                     );
                   }).toList(),
-                  onChanged: (lang) {
-                    if (lang != null) onChanged(lang);
-                  },
                 ),
               ),
             ),

@@ -2,7 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// Animated floating liquid blobs that form the background.
+/// Deep-space animated background — Apple visionOS style.
+/// Large soft radial blobs drift slowly with parallax-feel motion.
 class LiquidBackground extends StatefulWidget {
   final Widget child;
 
@@ -14,96 +15,127 @@ class LiquidBackground extends StatefulWidget {
 
 class _LiquidBackgroundState extends State<LiquidBackground>
     with TickerProviderStateMixin {
-  late AnimationController _controller1;
-  late AnimationController _controller2;
-  late AnimationController _controller3;
+  late AnimationController _c1;
+  late AnimationController _c2;
+  late AnimationController _c3;
+  late AnimationController _c4;
 
   @override
   void initState() {
     super.initState();
-    _controller1 = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 8),
-    )..repeat(reverse: true);
-    _controller2 = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    )..repeat(reverse: true);
-    _controller3 = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 10),
-    )..repeat(reverse: true);
+    _c1 = AnimationController(vsync: this, duration: const Duration(seconds: 14))
+      ..repeat(reverse: true);
+    _c2 = AnimationController(vsync: this, duration: const Duration(seconds: 18))
+      ..repeat(reverse: true);
+    _c3 = AnimationController(vsync: this, duration: const Duration(seconds: 11))
+      ..repeat(reverse: true);
+    _c4 = AnimationController(vsync: this, duration: const Duration(seconds: 22))
+      ..repeat(reverse: true);
   }
 
   @override
   void dispose() {
-    _controller1.dispose();
-    _controller2.dispose();
-    _controller3.dispose();
+    _c1.dispose();
+    _c2.dispose();
+    _c3.dispose();
+    _c4.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppTheme.backgroundGradient),
-      child: Stack(
-        children: [
-          // Liquid blob 1
-          LiquidAnimatedBuilder(
-            animation: _controller1,
-            builder: (context, _) {
-              return Positioned(
-                top: 80 + sin(_controller1.value * pi * 2) * 40,
-                right: -30 + cos(_controller1.value * pi * 2) * 30,
-                child: _LiquidBlob(
-                  size: 200,
-                  color: AppTheme.accentBlue.withValues(alpha: 0.15),
-                ),
-              );
-            },
+    final size = MediaQuery.of(context).size;
+    return Stack(
+      children: [
+        // Base deep-space gradient
+        Container(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.0, -0.4),
+              radius: 1.4,
+              colors: [
+                Color(0xFF0A0A22),
+                Color(0xFF060611),
+                Color(0xFF04040F),
+              ],
+              stops: [0.0, 0.5, 1.0],
+            ),
           ),
-          // Liquid blob 2
-          LiquidAnimatedBuilder(
-            animation: _controller2,
-            builder: (context, _) {
-              return Positioned(
-                bottom: 200 + cos(_controller2.value * pi * 2) * 50,
-                left: -40 + sin(_controller2.value * pi * 2) * 35,
-                child: _LiquidBlob(
-                  size: 250,
-                  color: AppTheme.accentPurple.withValues(alpha: 0.12),
-                ),
-              );
-            },
+        ),
+
+        // Blob 1 — large blue top-right
+        LiquidAnimatedBuilder(
+          animation: _c1,
+          builder: (context, _) => Positioned(
+            top: -80 + sin(_c1.value * pi * 2) * 60,
+            right: -60 + cos(_c1.value * pi * 2) * 40,
+            child: _GlowBlob(
+              size: size.width * 0.85,
+              color: AppTheme.accentBlue.withValues(alpha: 0.10),
+              innerColor: AppTheme.accentBlue.withValues(alpha: 0.18),
+            ),
           ),
-          // Liquid blob 3
-          LiquidAnimatedBuilder(
-            animation: _controller3,
-            builder: (context, _) {
-              return Positioned(
-                top: 400 + sin(_controller3.value * pi * 2) * 30,
-                right: 60 + cos(_controller3.value * pi * 2) * 40,
-                child: _LiquidBlob(
-                  size: 160,
-                  color: AppTheme.accentPink.withValues(alpha: 0.10),
-                ),
-              );
-            },
+        ),
+
+        // Blob 2 — large purple bottom-left
+        LiquidAnimatedBuilder(
+          animation: _c2,
+          builder: (context, _) => Positioned(
+            bottom: -100 + cos(_c2.value * pi * 2) * 70,
+            left: -80 + sin(_c2.value * pi * 2) * 50,
+            child: _GlowBlob(
+              size: size.width,
+              color: AppTheme.accentPurple.withValues(alpha: 0.09),
+              innerColor: AppTheme.accentIndigo.withValues(alpha: 0.14),
+            ),
           ),
-          // Main content
-          widget.child,
-        ],
-      ),
+        ),
+
+        // Blob 3 — smaller pink center-right
+        LiquidAnimatedBuilder(
+          animation: _c3,
+          builder: (context, _) => Positioned(
+            top: size.height * 0.4 + sin(_c3.value * pi * 2) * 45,
+            right: -40 + cos(_c3.value * pi * 2) * 30,
+            child: _GlowBlob(
+              size: size.width * 0.55,
+              color: AppTheme.accentPink.withValues(alpha: 0.07),
+              innerColor: AppTheme.accentPink.withValues(alpha: 0.11),
+            ),
+          ),
+        ),
+
+        // Blob 4 — subtle cyan top-left
+        LiquidAnimatedBuilder(
+          animation: _c4,
+          builder: (context, _) => Positioned(
+            top: size.height * 0.15 + cos(_c4.value * pi * 2) * 35,
+            left: -50 + sin(_c4.value * pi * 2) * 40,
+            child: _GlowBlob(
+              size: size.width * 0.65,
+              color: AppTheme.accentCyan.withValues(alpha: 0.06),
+              innerColor: AppTheme.accentCyan.withValues(alpha: 0.10),
+            ),
+          ),
+        ),
+
+        // Content
+        widget.child,
+      ],
     );
   }
 }
 
-class _LiquidBlob extends StatelessWidget {
+class _GlowBlob extends StatelessWidget {
   final double size;
   final Color color;
+  final Color innerColor;
 
-  const _LiquidBlob({required this.size, required this.color});
+  const _GlowBlob({
+    required this.size,
+    required this.color,
+    required this.innerColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -114,16 +146,18 @@ class _LiquidBlob extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: RadialGradient(
           colors: [
+            innerColor,
             color,
-            color.withValues(alpha: 0.0),
+            Colors.transparent,
           ],
+          stops: const [0.0, 0.5, 1.0],
         ),
       ),
     );
   }
 }
 
-/// LiquidAnimatedBuilder helper for use with AnimationController.
+/// LiquidAnimatedBuilder helper.
 class LiquidAnimatedBuilder extends AnimatedWidget {
   final Widget Function(BuildContext, Widget?) builder;
   final Widget? child;
