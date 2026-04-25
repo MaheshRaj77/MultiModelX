@@ -13,8 +13,15 @@ class TtsService {
     _isInitialized = true;
   }
 
-  Future<void> speak(String text, {String? languageCode}) async {
+  Future<void> speak(
+    String text, {
+    String? languageCode,
+    double? rate,
+    double? pitch,
+  }) async {
     await _init();
+    if (rate != null) await _flutterTts.setSpeechRate(rate);
+    if (pitch != null) await _flutterTts.setPitch(pitch);
     if (languageCode != null) {
       await _flutterTts.setLanguage(languageCode);
     }

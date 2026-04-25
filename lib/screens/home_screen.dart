@@ -1,6 +1,8 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../providers/connectivity_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/liquid_background.dart';
 import 'text_screen.dart';
@@ -8,112 +10,151 @@ import 'image_screen.dart';
 import 'audio_screen.dart';
 import 'video_screen.dart';
 import 'history_screen.dart';
+import 'settings_screen.dart';
 
-/// Home screen with Apple-style floating pill navigation.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
-
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   int _currentIndex = 0;
-  late AnimationController _tabSwitchController;
-  late Animation<double> _fadeAnimation;
+  late final List<Widget> _screens;
+  late AnimationController _bgController;
+  bool _isPaused = false;
 
-  final List<Widget> _screens = const [
-    TextScreen(),
-    ImageScreen(),
-    AudioScreen(),
-    VideoScreen(),
-    HistoryScreen(),
-  ];
-
-  final List<_NavItem> _navItems = const [
-    _NavItem(icon: Icons.text_fields_rounded, label: 'Text',
-        activeGradient: [AppTheme.accentBlue, AppTheme.accentIndigo]),
-    _NavItem(icon: Icons.image_rounded, label: 'Image',
-        activeGradient: [AppTheme.accentPink, AppTheme.accentPurple]),
-    _NavItem(icon: Icons.mic_rounded, label: 'Audio',
-        activeGradient: [AppTheme.accentCyan, AppTheme.accentBlue]),
-    _NavItem(icon: Icons.videocam_rounded, label: 'Video',
-        activeGradient: [AppTheme.accentOrange, AppTheme.accentPink]),
-    _NavItem(icon: Icons.history_rounded, label: 'History',
-        activeGradient: [AppTheme.accentPurple, AppTheme.accentIndigo]),
+  final _navItems = const [
+    _NavItem(icon: Icons.text_fields_rounded, label: 'Text'),
+    _NavItem(icon: Icons.image_rounded, label: 'Image'),
+    _NavItem(icon: Icons.mic_rounded, label: 'Audio'),
+    _NavItem(icon: Icons.video_library_rounded, label: 'Video'),
+    _NavItem(icon: Icons.history_rounded, label: 'History'),
+    _NavItem(icon: Icons.settings_rounded, label: 'Settings'),
   ];
 
   @override
   void initState() {
     super.initState();
-    _tabSwitchController = AnimationController(
+    WidgetsBinding.instance.addObserver(this);
+    _screens = const [
+      TextScreen(),
+      ImageScreen(),
+      AudioScreen(),
+      VideoScreen(),
+      HistoryScreen(),
+      SettingsScreen(),
+    ];
+    _bgController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
-    );
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _tabSwitchController, curve: Curves.easeOut),
-    );
-    _tabSwitchController.value = 1.0;
+      duration: const Duration(seconds: 30),
+    )..repeat();
   }
 
   @override
   void dispose() {
-    _tabSwitchController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _bgController.dispose();
     super.dispose();
   }
 
-  void _onTabTap(int index) {
-    if (index == _currentIndex) return;
-    HapticFeedback.selectionClick();
-    _tabSwitchController.reset();
-    setState(() => _currentIndex = index);
-    _tabSwitchController.forward();
+  // Pause heavy animations when app is backgrounded
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _bgController.stop();
+      _isPaused = true;
+    } else if (state == AppLifecycleState.resumed && _isPaused) {
+      _bgController.repeat();
+      _isPaused = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    return Scaffold(
+      backgroundColor: AppTheme.primaryDeep,
+      body: Stack(
+        children: [
+          // Animated background with RepaintBoundary
+          RepaintBoundary(child: LiquidBackground(controller: _bgController)),
 
-    return LiquidBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        extendBody: true,
-        body: FadeTransition(
-          opacity: _fadeAnimation,
-          child: IndexedStack(
-            index: _currentIndex,
-            children: _screens,
+          // Offline banner
+          Column(
+            children: [
+              Consumer<ConnectivityProvider>(
+                builder: (context, conn, child) {
+                  if (conn.isOnline) return const SizedBox.shrink();
+                  return Semantics(
+                    liveRegion: true,
+                    label: 'No internet connection',
+                    child: Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.only(
+                        top: MediaQuery.of(context).padding.top + 4,
+                        bottom: 8,
+                        left: 16,
+                        right: 16,
+                      ),
+                      color: AppTheme.errorRed.withValues(alpha: 0.9),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.wifi_off_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'No internet connection',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              Expanded(
+                child: IndexedStack(index: _currentIndex, children: _screens),
+              ),
+            ],
           ),
-        ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPadding > 0 ? 8 : 16),
-            child: _buildFloatingNav(),
+
+          // Floating nav bar
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.of(context).padding.bottom + 16,
+            child: _buildNavBar(),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildFloatingNav() {
+  Widget _buildNavBar() {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(AppTheme.radiusXL),
+      borderRadius: BorderRadius.circular(28),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: Container(
-          height: 68,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(AppTheme.radiusXL),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.18),
-              width: 0.8,
-            ),
+            color: AppTheme.surfaceGlass,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: AppTheme.borderGlass, width: 0.8),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.40),
-                blurRadius: 32,
-                spreadRadius: -4,
+                color: Colors.black.withValues(alpha: 0.3),
+                blurRadius: 20,
                 offset: const Offset(0, 8),
               ),
             ],
@@ -121,71 +162,57 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(_navItems.length, (i) {
-              return _buildNavItem(i);
+              final item = _navItems[i];
+              final selected = i == _currentIndex;
+              return Semantics(
+                button: true,
+                label: '${item.label} tab${selected ? ", selected" : ""}',
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    setState(() => _currentIndex = i);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOutCubic,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: selected ? 14 : 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppTheme.accentBlue.withValues(alpha: 0.15)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          item.icon,
+                          size: 20,
+                          color: selected
+                              ? AppTheme.accentBlue
+                              : AppTheme.textMuted,
+                        ),
+                        if (selected) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            item.label,
+                            style: const TextStyle(
+                              color: AppTheme.accentBlue,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
             }),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem(int index) {
-    final isActive = index == _currentIndex;
-    final item = _navItems[index];
-
-    return GestureDetector(
-      onTap: () => _onTabTap(index),
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeInOutCubic,
-        padding: EdgeInsets.symmetric(
-          horizontal: isActive ? 18 : 14,
-          vertical: 8,
-        ),
-        decoration: BoxDecoration(
-          gradient: isActive
-              ? LinearGradient(
-                  colors: item.activeGradient
-                      .map((c) => c.withValues(alpha: 0.25))
-                      .toList(),
-                )
-              : null,
-          borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-          border: isActive
-              ? Border.all(
-                  color:
-                      item.activeGradient.first.withValues(alpha: 0.35),
-                  width: 0.8,
-                )
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ShaderMask(
-              shaderCallback: (bounds) => isActive
-                  ? LinearGradient(colors: item.activeGradient)
-                      .createShader(bounds)
-                  : const LinearGradient(
-                      colors: [AppTheme.textMuted, AppTheme.textMuted])
-                      .createShader(bounds),
-              child: Icon(item.icon, size: 22, color: Colors.white),
-            ),
-            if (isActive) ...[
-              const SizedBox(width: 6),
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 200),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.2,
-                  color: item.activeGradient.first,
-                ),
-                child: Text(item.label),
-              ),
-            ],
-          ],
         ),
       ),
     );
@@ -195,12 +222,5 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 class _NavItem {
   final IconData icon;
   final String label;
-  final List<Color> activeGradient;
-
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.activeGradient,
-  });
+  const _NavItem({required this.icon, required this.label});
 }
-

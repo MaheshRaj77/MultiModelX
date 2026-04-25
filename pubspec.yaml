@@ -30,6 +30,9 @@ dependencies:
   # Video player
   video_player: ^2.9.2
 
+  # Video frame extraction for OCR
+  video_thumbnail: ^0.5.6
+
   # Path provider for local storage
   path_provider: ^2.1.5
 
@@ -45,21 +48,15 @@ dependencies:
   # Provider for state management
   provider: ^6.1.2
 
+  # Connectivity detection
+  connectivity_plus: ^6.1.4
+  translator: ^1.0.4+1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  mocktail: ^1.0.4
 
-# The following section is specific to Flutter packages.
 flutter:
   uses-material-design: true
-
-  #         style: italic
-  #   - family: Trajan Pro
-  #     fonts:
-  #       - asset: fonts/TrajanPro.ttf
-  #       - asset: fonts/TrajanPro_Bold.ttf
-  #         weight: 700
-  #
-  # For details regarding fonts from package dependencies,
-  # see https://flutter.dev/to/font-from-package

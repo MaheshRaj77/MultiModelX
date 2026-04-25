@@ -1,223 +1,207 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import '../models/translation_result.dart';
-import '../services/history_service.dart';
+import '../providers/history_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
 
-/// History module — FR-HIS1 through FR-HIS3.
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
-
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
-  final HistoryService _historyService = HistoryService();
-  List<TranslationResult> _history = [];
-  bool _isLoading = true;
-
   @override
   void initState() {
     super.initState();
-    _loadHistory();
-  }
-
-  Future<void> _loadHistory() async {
-    setState(() => _isLoading = true);
-    final history = await _historyService.getHistory();
-    setState(() {
-      _history = history;
-      _isLoading = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      context.read<HistoryProvider>().loadHistory();
     });
-  }
-
-  Future<void> _clearHistory() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.primaryDark,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: Colors.white.withValues(alpha: 0.12),
-          ),
-        ),
-        title: const Text('Clear History',
-            style: TextStyle(color: AppTheme.textPrimary)),
-        content: const Text('Delete all translation history?',
-            style: TextStyle(color: AppTheme.textSecondary)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel',
-                style: TextStyle(color: AppTheme.textMuted)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear',
-                style: TextStyle(color: AppTheme.errorRed)),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true) {
-      await _historyService.clearHistory();
-      _loadHistory();
-    }
-  }
-
-  IconData _getModuleIcon(String module) {
-    switch (module) {
-      case 'text':
-        return Icons.text_fields_rounded;
-      case 'image':
-        return Icons.image_rounded;
-      case 'audio':
-        return Icons.mic_rounded;
-      case 'video':
-        return Icons.videocam_rounded;
-      default:
-        return Icons.translate_rounded;
-    }
-  }
-
-  Color _getModuleColor(String module) {
-    switch (module) {
-      case 'text':
-        return AppTheme.accentBlue;
-      case 'image':
-        return AppTheme.accentPink;
-      case 'audio':
-        return AppTheme.accentCyan;
-      case 'video':
-        return AppTheme.warningAmber;
-      default:
-        return AppTheme.accentPurple;
-    }
-  }
-
-  String _formatTime(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-
-    if (diff.inMinutes < 1) return 'Just now';
-    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-    if (diff.inDays < 1) return '${diff.inHours}h ago';
-    if (diff.inDays < 7) return '${diff.inDays}d ago';
-    return '${dt.day}/${dt.month}/${dt.year}';
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Semantics(
+      label: 'Translation History Screen',
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _buildHeader(),
+            Expanded(
+              child: Consumer<HistoryProvider>(
+                builder: (context, provider, _) {
+                  if (provider.isLoading) {
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        color: AppTheme.accentGreen,
+                      ),
+                    );
+                  }
+                  if (provider.history.isEmpty) return _buildEmpty();
+                  return RefreshIndicator(
+                    color: AppTheme.accentGreen,
+                    backgroundColor: AppTheme.primaryDark,
+                    onRefresh: () => provider.loadHistory(),
+                    child: ListView.builder(
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.only(bottom: 120),
+                      itemCount: provider.history.length,
+                      itemBuilder: (ctx, i) =>
+                          _HistoryTile(result: provider.history[i]),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Row(
         children: [
-          // Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppTheme.accentGreen, AppTheme.accentCyan],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: AppTheme.glowShadow(AppTheme.accentGreen),
+            ),
+            child: const Icon(
+              Icons.history_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [
-                            AppTheme.accentPurple,
-                            AppTheme.accentBlue,
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: AppTheme.glowShadow(AppTheme.accentPurple),
-                      ),
-                      child: const Icon(Icons.history_rounded,
-                          color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 14),
-                    const Text(
-                      'History',
-                      style: TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                if (_history.isNotEmpty)
-                  GestureDetector(
-                    onTap: _clearHistory,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppTheme.errorRed.withValues(alpha: 0.15),
-                      ),
-                      child: const Icon(Icons.delete_outline_rounded,
-                          color: AppTheme.errorRed, size: 20),
-                    ),
+                Text(
+                  'History',
+                  style: TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
                   ),
+                ),
+                Text(
+                  'Recent translations',
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                ),
               ],
             ),
           ),
-
-          // Content
-          Expanded(
-            child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: AppTheme.accentPurple,
-                    ),
-                  )
-                : _history.isEmpty
-                    ? _buildEmptyState()
-                    : RefreshIndicator(
-                        onRefresh: _loadHistory,
-                        color: AppTheme.accentPurple,
-                        child: ListView.builder(
-                          physics: const BouncingScrollPhysics(
-                            parent: AlwaysScrollableScrollPhysics(),
+          Consumer<HistoryProvider>(
+            builder: (context, p, child) => p.history.isEmpty
+                ? const SizedBox.shrink()
+                : Semantics(
+                    button: true,
+                    label: 'Clear history',
+                    child: GestureDetector(
+                      onTap: () => _confirmClear(p),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.errorRed.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppTheme.errorRed.withValues(alpha: 0.25),
+                            width: 0.8,
                           ),
-                          padding: const EdgeInsets.only(bottom: 32),
-                          itemCount: _history.length,
-                          itemBuilder: (context, index) =>
-                              _buildHistoryItem(_history[index]),
+                        ),
+                        child: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: AppTheme.errorRed,
+                          size: 20,
                         ),
                       ),
+                    ),
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyState() {
+  void _confirmClear(HistoryProvider provider) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.primaryDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        title: const Text(
+          'Clear History',
+          style: TextStyle(color: AppTheme.textPrimary),
+        ),
+        content: const Text(
+          'Remove all translation history?',
+          style: TextStyle(color: AppTheme.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppTheme.textMuted),
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              provider.clearHistory();
+            },
+            child: const Text(
+              'Clear',
+              style: TextStyle(color: AppTheme.errorRed),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmpty() {
     return Center(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             Icons.history_rounded,
-            size: 80,
-            color: Colors.white.withValues(alpha: 0.1),
+            color: AppTheme.textMuted.withValues(alpha: 0.3),
+            size: 64,
           ),
           const SizedBox(height: 16),
           const Text(
-            'No translation history yet',
+            'No translations yet',
             style: TextStyle(
               color: AppTheme.textMuted,
               fontSize: 16,
+              fontWeight: FontWeight.w500,
             ),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Start translating to see your history here',
+          const SizedBox(height: 6),
+          Text(
+            'Your translations will appear here',
             style: TextStyle(
-              color: AppTheme.textMuted,
+              color: AppTheme.textMuted.withValues(alpha: 0.6),
               fontSize: 13,
             ),
           ),
@@ -225,97 +209,131 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
   }
+}
 
-  Widget _buildHistoryItem(TranslationResult item) {
-    final moduleColor = _getModuleColor(item.module);
+class _HistoryTile extends StatelessWidget {
+  final TranslationResult result;
+  const _HistoryTile({required this.result});
 
-    return GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Module badge & time
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: moduleColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
+  IconData get _moduleIcon {
+    switch (result.module) {
+      case 'text':
+        return Icons.text_fields_rounded;
+      case 'image':
+        return Icons.image_rounded;
+      case 'audio':
+        return Icons.mic_rounded;
+      case 'video':
+        return Icons.video_library_rounded;
+      default:
+        return Icons.translate_rounded;
+    }
+  }
+
+  Color get _moduleColor {
+    switch (result.module) {
+      case 'text':
+        return AppTheme.accentBlue;
+      case 'image':
+        return AppTheme.accentPink;
+      case 'audio':
+        return AppTheme.accentCyan;
+      case 'video':
+        return AppTheme.accentOrange;
+      default:
+        return AppTheme.accentGreen;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label:
+          'Translation from ${result.sourceLanguage} to ${result.targetLanguage}',
+      child: GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_moduleIcon, color: _moduleColor, size: 16),
+                const SizedBox(width: 8),
+                Text(
+                  result.module.toUpperCase(),
+                  style: TextStyle(
+                    color: _moduleColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(_getModuleIcon(item.module),
-                        color: moduleColor, size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      item.module.toUpperCase(),
-                      style: TextStyle(
-                        color: moduleColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.5,
+                const Spacer(),
+                Text(
+                  '${result.sourceLanguage} → ${result.targetLanguage}',
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Clipboard.setData(
+                      ClipboardData(text: result.translatedText),
+                    );
+                    HapticFeedback.lightImpact();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Copied to clipboard',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        backgroundColor: AppTheme.accentGreen,
+                        duration: Duration(seconds: 2),
                       ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(8.0),
+                    child: Icon(
+                      Icons.copy_rounded,
+                      color: AppTheme.textMuted.withValues(alpha: 0.5),
+                      size: 16,
                     ),
-                  ],
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              result.sourceText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 13,
+                height: 1.4,
               ),
-              Text(
-                _formatTime(item.timestamp),
-                style: const TextStyle(
-                  color: AppTheme.textMuted,
-                  fontSize: 11,
-                ),
+            ),
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              height: 0.5,
+              color: Colors.white.withValues(alpha: 0.06),
+            ),
+            Text(
+              result.translatedText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppTheme.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                height: 1.4,
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Language pair
-          Text(
-            '${item.sourceLanguage} → ${item.targetLanguage}',
-            style: const TextStyle(
-              color: AppTheme.textMuted,
-              fontSize: 12,
-              letterSpacing: 0.5,
             ),
-          ),
-          const SizedBox(height: 8),
-
-          // Source text
-          Text(
-            item.sourceText,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
-              fontSize: 14,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 6),
-
-          // Divider
-          Container(
-            height: 1,
-            color: Colors.white.withValues(alpha: 0.08),
-          ),
-          const SizedBox(height: 6),
-
-          // Translated text
-          Text(
-            item.translatedText,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: moduleColor,
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,37 +1,101 @@
 import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:video_thumbnail/video_thumbnail.dart';
+
 import 'ocr_service.dart';
 
-/// Video processing service: extracts frames and performs OCR.
-/// 
-/// Currently uses a single-frame extraction approach.
-/// Future enhancement: integrate FFmpeg for multi-frame extraction
-/// once a maintained package becomes available.
+/// Video processing service: extracts representative frames and performs OCR.
 class VideoService {
-  final OcrService _ocrService = OcrService();
+  static const List<int> _frameOffsetsMs = <int>[500, 1500, 3000, 5000];
+
+  final OcrService _ocrService;
+
+  VideoService({OcrService? ocrService})
+    : _ocrService = ocrService ?? OcrService();
 
   /// Extract text from a video file.
-  /// 
-  /// Currently performs OCR on a single thumbnail frame.
-  /// FR-V2/V3/V4: Full multi-frame FFmpeg extraction is integration-ready.
   Future<String> extractTextFromVideo(String videoPath) async {
-    // For now, attempt OCR on the video file path directly.
-    // In production, this would use FFmpeg to extract frames at intervals
-    // and run OCR on each frame, then aggregate the results.
-    //
-    // Integration point for FFmpeg:
-    // 1. Extract frames: ffmpeg -i input -vf "fps=1" frame_%04d.png
-    // 2. Run OCR on each frame
-    // 3. Deduplicate and aggregate text
-    throw VideoProcessingException(
-      'Video frame extraction requires FFmpeg integration. '
-      'Please select individual frames as images for OCR translation.',
-    );
+    final file = File(videoPath);
+    if (!await file.exists()) {
+      throw VideoProcessingException('Selected video file was not found.');
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final extractedSections = <String>[];
+
+    for (final offset in _frameOffsetsMs) {
+      final thumbnailPath = await VideoThumbnail.thumbnailFile(
+        video: videoPath,
+        thumbnailPath: tempDir.path,
+        imageFormat: ImageFormat.PNG,
+        quality: 85,
+        timeMs: offset,
+      );
+
+      if (thumbnailPath == null) {
+        continue;
+      }
+
+      try {
+        final text = await _ocrService.extractTextFromPath(thumbnailPath);
+        final normalized = _normalizeOcrText(text);
+        if (normalized.isNotEmpty) {
+          extractedSections.add(normalized);
+        }
+      } finally {
+        await _deleteIfExists(thumbnailPath);
+      }
+    }
+
+    final merged = _mergeDeduplicatedSections(extractedSections);
+    if (merged.isEmpty) {
+      throw VideoProcessingException(
+        'No readable text detected in sampled video frames.',
+      );
+    }
+
+    return merged;
   }
 
   /// Process a single frame image extracted from a video.
   /// Use this as a workaround until FFmpeg integration is available.
   Future<String> extractTextFromFrame(File frameImage) async {
     return _ocrService.extractTextFromImage(frameImage);
+  }
+
+  String _normalizeOcrText(String text) {
+    return text
+        .split('\n')
+        .map((line) => line.replaceAll(RegExp(r'\s+'), ' ').trim())
+        .where((line) => line.isNotEmpty)
+        .join('\n');
+  }
+
+  String _mergeDeduplicatedSections(List<String> sections) {
+    final seen = <String>{};
+    final mergedLines = <String>[];
+
+    for (final section in sections) {
+      for (final line in section.split('\n')) {
+        final normalized = line.trim().toLowerCase();
+        if (normalized.isEmpty || seen.contains(normalized)) {
+          continue;
+        }
+
+        seen.add(normalized);
+        mergedLines.add(line.trim());
+      }
+    }
+
+    return mergedLines.join('\n');
+  }
+
+  Future<void> _deleteIfExists(String path) async {
+    final file = File(path);
+    if (await file.exists()) {
+      await file.delete();
+    }
   }
 
   void dispose() {
