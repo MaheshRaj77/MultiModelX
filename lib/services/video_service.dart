@@ -15,7 +15,10 @@ class VideoService {
     : _ocrService = ocrService ?? OcrService();
 
   /// Extract text from a video file.
-  Future<String> extractTextFromVideo(String videoPath) async {
+  Future<String> extractTextFromVideo(
+    String videoPath, {
+    String? sourceLanguageCode,
+  }) async {
     final file = File(videoPath);
     if (!await file.exists()) {
       throw VideoProcessingException('Selected video file was not found.');
@@ -38,7 +41,10 @@ class VideoService {
       }
 
       try {
-        final text = await _ocrService.extractTextFromPath(thumbnailPath);
+        final text = await _ocrService.extractTextFromPath(
+          thumbnailPath,
+          sourceLanguageCode: sourceLanguageCode,
+        );
         final normalized = _normalizeOcrText(text);
         if (normalized.isNotEmpty) {
           extractedSections.add(normalized);
@@ -60,8 +66,14 @@ class VideoService {
 
   /// Process a single frame image extracted from a video.
   /// Use this as a workaround until FFmpeg integration is available.
-  Future<String> extractTextFromFrame(File frameImage) async {
-    return _ocrService.extractTextFromImage(frameImage);
+  Future<String> extractTextFromFrame(
+    File frameImage, {
+    String? sourceLanguageCode,
+  }) async {
+    return _ocrService.extractTextFromImage(
+      frameImage,
+      sourceLanguageCode: sourceLanguageCode,
+    );
   }
 
   String _normalizeOcrText(String text) {

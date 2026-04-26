@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'dart:io' show Platform;
 import '../theme/app_theme.dart';
 
 /// Utility for runtime permission checks with user-friendly dialogs.
@@ -7,19 +8,37 @@ class PermissionHelper {
   /// Request camera permission. Returns true if granted.
   static Future<bool> requestCamera(BuildContext context) async {
     final status = await Permission.camera.request();
-    if (status.isPermanentlyDenied && context.mounted) {
+    if (!status.isGranted && context.mounted) {
       _showSettingsDialog(context, 'Camera');
-      return false;
     }
+    return status.isGranted;
+  }
+
+  /// Request gallery/photos permission. Returns true if granted.
+  static Future<bool> requestGallery(BuildContext context) async {
+    PermissionStatus status;
+
+    if (Platform.isIOS) {
+      status = await Permission.photos.request();
+    } else {
+      status = await Permission.photos.request();
+      if (!status.isGranted) {
+        status = await Permission.storage.request();
+      }
+    }
+
+    if (!status.isGranted && context.mounted) {
+      _showSettingsDialog(context, 'Photos');
+    }
+
     return status.isGranted;
   }
 
   /// Request microphone permission. Returns true if granted.
   static Future<bool> requestMicrophone(BuildContext context) async {
     final status = await Permission.microphone.request();
-    if (status.isPermanentlyDenied && context.mounted) {
+    if (!status.isGranted && context.mounted) {
       _showSettingsDialog(context, 'Microphone');
-      return false;
     }
     return status.isGranted;
   }
@@ -27,9 +46,8 @@ class PermissionHelper {
   /// Request speech recognition permission. Returns true if granted.
   static Future<bool> requestSpeechRecognition(BuildContext context) async {
     final status = await Permission.speech.request();
-    if (status.isPermanentlyDenied && context.mounted) {
+    if (!status.isGranted && context.mounted) {
       _showSettingsDialog(context, 'Speech Recognition');
-      return false;
     }
     return status.isGranted;
   }

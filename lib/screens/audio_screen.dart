@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:provider/provider.dart';
 import '../models/language.dart';
@@ -421,35 +422,77 @@ class _AudioScreenState extends State<AudioScreen>
                               letterSpacing: 1.0,
                             ),
                           ),
-                          Semantics(
-                            button: true,
-                            label: 'Speak translation',
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                final settings = context
-                                    .read<SettingsProvider>();
-                                context.read<TranslationProvider>().speak(
-                                  _translatedText,
-                                  languageCode: _targetLang.code,
-                                  rate: settings.speechRate,
-                                );
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppTheme.accentBlue.withValues(
-                                    alpha: 0.15,
+                          Row(
+                            children: [
+                              Semantics(
+                                button: true,
+                                label: 'Copy translation',
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: _translatedText),
+                                    );
+                                    HapticFeedback.lightImpact();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Copied to clipboard',
+                                          style: TextStyle(color: Colors.white),
+                                        ),
+                                        backgroundColor: AppTheme.accentBlue,
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: AppTheme.accentBlue.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.copy_rounded,
+                                      color: AppTheme.accentBlue,
+                                      size: 20,
+                                    ),
                                   ),
                                 ),
-                                child: const Icon(
-                                  Icons.volume_up_rounded,
-                                  color: AppTheme.accentBlue,
-                                  size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Semantics(
+                                button: true,
+                                label: 'Speak translation',
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    final settings = context
+                                        .read<SettingsProvider>();
+                                    context.read<TranslationProvider>().speak(
+                                      _translatedText,
+                                      languageCode: _targetLang.code,
+                                      rate: settings.speechRate,
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: AppTheme.accentBlue.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.volume_up_rounded,
+                                      color: AppTheme.accentBlue,
+                                      size: 20,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ],
                       ),

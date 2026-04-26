@@ -9,13 +9,15 @@ class LanguageSelector extends StatelessWidget {
   final Language selectedLanguage;
   final ValueChanged<Language> onChanged;
   final String label;
+  final List<Language> languages;
 
   const LanguageSelector({
     super.key,
     required this.selectedLanguage,
     required this.onChanged,
     required this.label,
-  });
+    List<Language>? languages,
+  }) : languages = languages ?? Language.supportedLanguages;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +72,7 @@ class LanguageSelector extends StatelessWidget {
                       onChanged(lang);
                     }
                   },
-                  items: Language.supportedLanguages.map((lang) {
+                  items: languages.map((lang) {
                     final isSelected = lang == selectedLanguage;
                     return DropdownMenuItem<Language>(
                       value: lang,

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,6 +9,7 @@ import '../models/language.dart';
 import '../providers/translation_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/settings_provider.dart';
 import '../services/ocr_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
@@ -28,11 +30,12 @@ class _ImageScreenState extends State<ImageScreen>
   final OcrService _ocrService = OcrService();
   Language _sourceLang = Language.supportedLanguages[0];
   Language _targetLang = Language.supportedLanguages[1];
-  File? _selectedImage;
+  XFile? _selectedImage;
   String _extractedText = '';
   String _translatedText = '';
   bool _isProcessing = false;
   bool _isTranslating = false;
+  bool _isSpeaking = false;
   String? _errorMessage;
   late AnimationController _resultController;
   late Animation<double> _resultFade;
@@ -66,9 +69,14 @@ class _ImageScreenState extends State<ImageScreen>
   }
 
   Future<void> _pickImage(ImageSource source) async {
-    if (source == ImageSource.camera) {
-      final granted = await PermissionHelper.requestCamera(context);
-      if (!granted) return;
+    if (!kIsWeb) {
+      if (source == ImageSource.camera) {
+        final granted = await PermissionHelper.requestCamera(context);
+        if (!granted) return;
+      } else {
+        final granted = await PermissionHelper.requestGallery(context);
+        if (!granted) return;
+      }
     }
     try {
       final XFile? image = await _picker.pickImage(
@@ -79,7 +87,7 @@ class _ImageScreenState extends State<ImageScreen>
       );
       if (image != null) {
         setState(() {
-          _selectedImage = File(image.path);
+          _selectedImage = image;
           _extractedText = '';
           _translatedText = '';
           _errorMessage = null;
@@ -93,12 +101,25 @@ class _ImageScreenState extends State<ImageScreen>
 
   Future<void> _performOcr() async {
     if (_selectedImage == null) return;
+
+    if (kIsWeb) {
+      setState(() {
+        _isProcessing = false;
+        _errorMessage =
+            'Image OCR is not supported on web in this build. Use Android, iOS, or macOS for image translation.';
+      });
+      return;
+    }
+
     setState(() {
       _isProcessing = true;
       _errorMessage = null;
     });
     try {
-      final text = await _ocrService.extractTextFromImage(_selectedImage!);
+      final text = await _ocrService.extractTextFromPath(
+        _selectedImage!.path,
+        sourceLanguageCode: _sourceLang.code,
+      );
       setState(() {
         _extractedText = text;
         _isProcessing = false;
@@ -159,6 +180,36 @@ class _ImageScreenState extends State<ImageScreen>
         _errorMessage = e.toString().replaceFirst('Exception: ', '');
         _isTranslating = false;
       });
+    }
+  }
+
+  Future<void> _speakOutput() async {
+    if (_translatedText.isEmpty) {
+      return;
+    }
+
+    final translationProvider = context.read<TranslationProvider>();
+    final settings = context.read<SettingsProvider>();
+
+    if (_isSpeaking) {
+      await translationProvider.stopSpeaking();
+      if (mounted) {
+        setState(() => _isSpeaking = false);
+      }
+      return;
+    }
+
+    setState(() => _isSpeaking = true);
+    try {
+      await translationProvider.speak(
+        _translatedText,
+        languageCode: _targetLang.code,
+        rate: settings.speechRate,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSpeaking = false);
+      }
     }
   }
 
@@ -269,6 +320,7 @@ class _ImageScreenState extends State<ImageScreen>
             label: 'FROM',
             selectedLanguage: _sourceLang,
             onChanged: (l) => setState(() => _sourceLang = l),
+            languages: Language.supportedLanguages,
           ),
         ),
         Padding(
@@ -323,12 +375,31 @@ class _ImageScreenState extends State<ImageScreen>
     padding: const EdgeInsets.all(8),
     child: ClipRRect(
       borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-      child: Image.file(
-        _selectedImage!,
-        height: 180,
-        width: double.infinity,
-        fit: BoxFit.cover,
-      ),
+      child: kIsWeb
+          ? Image.network(
+              _selectedImage!.path,
+              height: 180,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => Container(
+                height: 180,
+                color: Colors.white.withValues(alpha: 0.04),
+                alignment: Alignment.center,
+                child: const Text(
+                  'Unable to preview selected image',
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            )
+          : Image.file(
+              File(_selectedImage!.path),
+              height: 180,
+              width: double.infinity,
+              fit: BoxFit.cover,
+            ),
     ),
   );
 
@@ -399,30 +470,34 @@ class _ImageScreenState extends State<ImageScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _SectionLabel(label: 'TRANSLATION', color: AppTheme.accentPink),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: _translatedText));
-                    HapticFeedback.lightImpact();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Copied to clipboard',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                        backgroundColor: AppTheme.accentPink,
-                        duration: Duration(seconds: 2),
-                      ),
-                    );
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.all(8.0),
-                    child: Icon(
-                      Icons.copy_rounded,
-                      color: AppTheme.textSecondary,
-                      size: 18,
+                Row(
+                  children: [
+                    _ActionChip(
+                      icon: Icons.copy_rounded,
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: _translatedText));
+                        HapticFeedback.lightImpact();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Copied to clipboard',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                            backgroundColor: AppTheme.accentPink,
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      },
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    _ActionChip(
+                      icon: _isSpeaking
+                          ? Icons.stop_rounded
+                          : Icons.volume_up_rounded,
+                      onTap: _speakOutput,
+                      color: _isSpeaking ? AppTheme.errorRed : null,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -535,4 +610,30 @@ class _SectionLabel extends StatelessWidget {
       ),
     ],
   );
+}
+
+class _ActionChip extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final Color? color;
+
+  const _ActionChip({required this.icon, required this.onTap, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? AppTheme.textSecondary;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.withValues(alpha: 0.2), width: 0.8),
+        ),
+        child: Icon(icon, color: c, size: 17),
+      ),
+    );
+  }
 }

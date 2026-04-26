@@ -1,12 +1,15 @@
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../models/language.dart';
 import '../providers/translation_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/settings_provider.dart';
+import '../services/ocr_service.dart';
 import '../services/video_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
@@ -23,13 +26,14 @@ class VideoScreen extends StatefulWidget {
 class _VideoScreenState extends State<VideoScreen> {
   final ImagePicker _picker = ImagePicker();
   final VideoService _videoService = VideoService();
-  Language _sourceLang = Language.supportedLanguages[0];
+  Language _sourceLang = OcrService.supportedSourceLanguages[0];
   Language _targetLang = Language.supportedLanguages[1];
   File? _selectedVideo;
   String _extractedText = '';
   String _translatedText = '';
   bool _isProcessing = false;
   bool _isTranslating = false;
+  bool _isSpeaking = false;
   String? _errorMessage;
 
   @override
@@ -71,7 +75,10 @@ class _VideoScreenState extends State<VideoScreen> {
     });
 
     try {
-      final text = await _videoService.extractTextFromVideo(selectedVideo.path);
+      final text = await _videoService.extractTextFromVideo(
+        selectedVideo.path,
+        sourceLanguageCode: _sourceLang.code,
+      );
       if (!mounted) {
         return;
       }
@@ -152,6 +159,59 @@ class _VideoScreenState extends State<VideoScreen> {
     }
   }
 
+  Future<void> _copyOutput() async {
+    if (_translatedText.isEmpty) {
+      return;
+    }
+
+    await Clipboard.setData(ClipboardData(text: _translatedText));
+    HapticFeedback.lightImpact();
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Copied to clipboard',
+          style: TextStyle(color: Colors.white),
+        ),
+        backgroundColor: AppTheme.accentOrange,
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _speakOutput() async {
+    if (_translatedText.isEmpty) {
+      return;
+    }
+
+    final translationProvider = context.read<TranslationProvider>();
+    final settings = context.read<SettingsProvider>();
+
+    if (_isSpeaking) {
+      await translationProvider.stopSpeaking();
+      if (mounted) {
+        setState(() => _isSpeaking = false);
+      }
+      return;
+    }
+
+    setState(() => _isSpeaking = true);
+    try {
+      await translationProvider.speak(
+        _translatedText,
+        languageCode: _targetLang.code,
+        rate: settings.speechRate,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSpeaking = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
@@ -220,6 +280,7 @@ class _VideoScreenState extends State<VideoScreen> {
                         label: 'FROM',
                         selectedLanguage: _sourceLang,
                         onChanged: (l) => setState(() => _sourceLang = l),
+                        languages: OcrService.supportedSourceLanguages,
                       ),
                     ),
                     Padding(
@@ -462,24 +523,60 @@ class _VideoScreenState extends State<VideoScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: AppTheme.accentOrange,
-                            ),
+                          Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppTheme.accentOrange,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              const Text(
+                                'TRANSLATION',
+                                style: TextStyle(
+                                  color: AppTheme.accentOrange,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 7),
-                          const Text(
-                            'TRANSLATION',
-                            style: TextStyle(
-                              color: AppTheme.accentOrange,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.1,
-                            ),
+                          Row(
+                            children: [
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _copyOutput,
+                                child: const Padding(
+                                  padding: EdgeInsets.all(8.0),
+                                  child: Icon(
+                                    Icons.copy_rounded,
+                                    color: AppTheme.textSecondary,
+                                    size: 18,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _speakOutput,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8.0),
+                                  child: Icon(
+                                    _isSpeaking
+                                        ? Icons.stop_circle_outlined
+                                        : Icons.volume_up_rounded,
+                                    color: AppTheme.textSecondary,
+                                    size: 18,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
